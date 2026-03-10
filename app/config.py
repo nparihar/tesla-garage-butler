@@ -16,7 +16,6 @@ DEFAULT_CONFIG = {
         "vehicle_name": "",
         "poll_interval_seconds": 30,
         "region": "na",
-        "client_id": "",
     },
     "garage": {
         "latitude": 0.0,

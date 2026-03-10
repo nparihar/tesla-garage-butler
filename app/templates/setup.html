@@ -76,18 +76,6 @@
                         <small>How often to check vehicle location (lower = faster detection, more API calls)</small>
                     </div>
 
-                    <!-- Advanced Tesla settings (collapsed) -->
-                    <div class="advanced-toggle" onclick="toggleAdvancedTesla()">
-                        Advanced Settings ▼
-                    </div>
-                    <div id="tesla-advanced" style="display:none;">
-                        <div class="form-group">
-                            <label for="tesla-client-id">Custom Client ID (optional)</label>
-                            <input type="text" id="tesla-client-id" placeholder="Leave blank to use default (ownerapi)">
-                            <small>Only needed if you've registered your own Tesla developer app. Most users should leave this blank.</small>
-                        </div>
-                    </div>
-
                     <button class="btn btn-primary" onclick="saveTeslaConfig()">Save Tesla Settings</button>
                 </div>
             </div>

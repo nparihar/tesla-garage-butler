@@ -31,9 +31,6 @@ async function loadConfig() {
             document.getElementById('tesla-vehicle-name').textContent = config.tesla.vehicle_name || '';
             document.getElementById('tesla-poll').value = config.tesla.poll_interval_seconds || 30;
             document.getElementById('tesla-region').value = config.tesla.region || 'na';
-            if (config.tesla.client_id) {
-                document.getElementById('tesla-client-id').value = config.tesla.client_id;
-            }
             if (config.tesla.email && config.tesla.vehicle_id) {
                 document.getElementById('status-tesla').textContent = 'Configured';
                 document.getElementById('status-tesla').classList.add('configured');
@@ -103,11 +100,6 @@ async function saveTeslaConfig() {
         poll_interval_seconds: parseInt(document.getElementById('tesla-poll').value) || 30,
         region: document.getElementById('tesla-region').value || 'na',
     };
-
-    const clientId = document.getElementById('tesla-client-id').value;
-    if (clientId) {
-        data.client_id = clientId;
-    }
 
     // Remove undefined values
     Object.keys(data).forEach(key => data[key] === undefined && delete data[key]);
@@ -436,11 +428,6 @@ async function testNotification() {
     } catch (error) {
         showToast('Error sending notification', 'error');
     }
-}
-
-function toggleAdvancedTesla() {
-    const el = document.getElementById('tesla-advanced');
-    el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
 // --- Initialize ---

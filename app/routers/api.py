@@ -22,7 +22,6 @@ class TeslaConfig(BaseModel):
     vehicle_id: Optional[str] = None
     poll_interval_seconds: Optional[int] = None
     region: Optional[str] = None
-    client_id: Optional[str] = None
 
 
 class GarageConfig(BaseModel):
@@ -271,7 +270,7 @@ async def detect_tesla_vehicles(request: Request, body: DetectVehiclesRequest):
         config.set("tesla", "region", body.region)
 
     # Try to detect vehicles with the provided token
-    result = await tesla.get_vehicles(refresh_token=refresh_token)
+    result = await tesla.get_vehicles(refresh_token=refresh_token, region=body.region)
 
     # If successful, save the refresh token to config
     if result.get("vehicles"):
