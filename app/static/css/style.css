@@ -614,6 +614,73 @@ a:hover {
     background: var(--bg-hover);
 }
 
+.vehicle-item.selected {
+    background: rgba(59, 130, 246, 0.15);
+    border-left: 3px solid var(--accent-blue);
+}
+
+.vehicle-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.vehicle-info strong {
+    font-size: 0.9rem;
+}
+
+.vehicle-vin {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.vehicle-state {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.vehicle-select-hint {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    float: right;
+    margin-top: -2.5rem;
+}
+
+.vehicle-name-label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--accent-blue);
+    margin-top: 0.2rem;
+}
+
+/* Detect Error */
+.detect-error {
+    margin-top: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: var(--accent-red);
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+/* Advanced Toggle */
+.advanced-toggle {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0.5rem 0;
+    margin-bottom: 0.5rem;
+    transition: var(--transition);
+}
+
+.advanced-toggle:hover {
+    color: var(--text-secondary);
+}
+
 /* Toast Notification */
 .toast {
     position: fixed;

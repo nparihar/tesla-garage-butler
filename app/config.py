@@ -13,7 +13,10 @@ DEFAULT_CONFIG = {
         "email": "",
         "refresh_token": "",
         "vehicle_id": "",
+        "vehicle_name": "",
         "poll_interval_seconds": 30,
+        "region": "na",
+        "client_id": "",
     },
     "garage": {
         "latitude": 0.0,

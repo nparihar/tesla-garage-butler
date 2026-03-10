@@ -2,6 +2,8 @@ FROM python:3.11-slim
 
 LABEL maintainer="Tesla Garage Butler"
 LABEL description="Automatically detect your Tesla at the garage and open the door"
+LABEL net.unraid.docker.webui="http://[IP]:[PORT:8555]/dashboard"
+LABEL net.unraid.docker.icon="https://raw.githubusercontent.com/nparihar/tesla-garage-butler/main/icon.png"
 
 # Set working directory
 WORKDIR /app

@@ -8,7 +8,7 @@ function showToast(message, type = 'info') {
     toast.className = `toast ${type}`;
     toast.textContent = message;
     document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 3000);
+    setTimeout(() => toast.remove(), 5000);
 }
 
 // --- Section toggle ---
@@ -28,10 +28,17 @@ async function loadConfig() {
         if (config.tesla) {
             document.getElementById('tesla-email').value = config.tesla.email || '';
             document.getElementById('tesla-vehicle').value = config.tesla.vehicle_id || '';
+            document.getElementById('tesla-vehicle-name').textContent = config.tesla.vehicle_name || '';
             document.getElementById('tesla-poll').value = config.tesla.poll_interval_seconds || 30;
-            if (config.tesla.email) {
+            document.getElementById('tesla-region').value = config.tesla.region || 'na';
+            if (config.tesla.client_id) {
+                document.getElementById('tesla-client-id').value = config.tesla.client_id;
+            }
+            if (config.tesla.email && config.tesla.vehicle_id) {
                 document.getElementById('status-tesla').textContent = 'Configured';
                 document.getElementById('status-tesla').classList.add('configured');
+            } else if (config.tesla.refresh_token) {
+                document.getElementById('status-tesla').textContent = 'Token saved';
             }
         }
 
@@ -94,7 +101,13 @@ async function saveTeslaConfig() {
         refresh_token: document.getElementById('tesla-token').value || undefined,
         vehicle_id: document.getElementById('tesla-vehicle').value || undefined,
         poll_interval_seconds: parseInt(document.getElementById('tesla-poll').value) || 30,
+        region: document.getElementById('tesla-region').value || 'na',
     };
+
+    const clientId = document.getElementById('tesla-client-id').value;
+    if (clientId) {
+        data.client_id = clientId;
+    }
 
     // Remove undefined values
     Object.keys(data).forEach(key => data[key] === undefined && delete data[key]);
@@ -236,32 +249,118 @@ function toggleNotifProvider() {
 }
 
 async function detectVehicles() {
+    const refreshToken = document.getElementById('tesla-token').value;
+    const region = document.getElementById('tesla-region').value || 'na';
+    const listEl = document.getElementById('vehicle-list');
+    const errorEl = document.getElementById('detect-error');
+
+    // Clear previous results
+    listEl.innerHTML = '';
+    listEl.style.display = 'none';
+    if (errorEl) {
+        errorEl.style.display = 'none';
+        errorEl.textContent = '';
+    }
+
+    if (!refreshToken) {
+        showToast('Please enter your Tesla refresh token first', 'error');
+        document.getElementById('tesla-token').focus();
+        return;
+    }
+
+    // Show loading state
+    const detectBtn = document.querySelector('.detect-btn');
+    const originalText = detectBtn ? detectBtn.textContent : 'Detect';
+    if (detectBtn) {
+        detectBtn.textContent = 'Detecting...';
+        detectBtn.disabled = true;
+    }
+
     try {
-        showToast('Detecting vehicles...', 'info');
-        const response = await fetch(`${API_BASE}/api/tesla/vehicles`);
+        showToast('Connecting to Tesla API...', 'info');
+
+        // Use the new POST endpoint that accepts the token directly
+        const response = await fetch(`${API_BASE}/api/tesla/vehicles/detect`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                refresh_token: refreshToken,
+                region: region,
+            }),
+        });
+
         const data = await response.json();
 
-        const listEl = document.getElementById('vehicle-list');
-        listEl.innerHTML = '';
-
         if (data.vehicles && data.vehicles.length > 0) {
+            showToast(`Found ${data.vehicles.length} vehicle(s)!`, 'success');
+
             data.vehicles.forEach(v => {
                 const item = document.createElement('div');
                 item.className = 'vehicle-item';
-                item.textContent = `${v.display_name || 'Tesla'} (ID: ${v.id}) - ${v.vin || ''}`;
+
+                const name = v.display_name || 'Tesla';
+                const vin = v.vin || 'Unknown VIN';
+                const state = v.state || 'unknown';
+                const stateEmoji = state === 'online' ? '🟢' : state === 'asleep' ? '😴' : '⚪';
+
+                item.innerHTML = `
+                    <div class="vehicle-info">
+                        <strong>${name}</strong>
+                        <span class="vehicle-vin">${vin}</span>
+                        <span class="vehicle-state">${stateEmoji} ${state}</span>
+                    </div>
+                    <span class="vehicle-select-hint">Click to select</span>
+                `;
+
                 item.onclick = () => {
-                    document.getElementById('tesla-vehicle').value = v.id;
-                    listEl.style.display = 'none';
-                    showToast(`Selected: ${v.display_name || 'Tesla'}`, 'success');
+                    // Use the vehicle id_s (string ID) for API calls
+                    const vehicleId = v.id_s || String(v.id);
+                    document.getElementById('tesla-vehicle').value = vehicleId;
+                    document.getElementById('tesla-vehicle-name').textContent = name;
+
+                    // Highlight selected
+                    document.querySelectorAll('.vehicle-item').forEach(el => el.classList.remove('selected'));
+                    item.classList.add('selected');
+
+                    showToast(`Selected: ${name} (${vin})`, 'success');
                 };
+
                 listEl.appendChild(item);
             });
+
             listEl.style.display = 'block';
+
         } else {
-            showToast('No vehicles found. Check your Tesla credentials.', 'error');
+            // Show the error message from the server
+            const errorMsg = data.error || 'No vehicles found. Check your Tesla credentials.';
+            showToast('Vehicle detection failed', 'error');
+
+            if (errorEl) {
+                errorEl.textContent = errorMsg;
+                errorEl.style.display = 'block';
+            } else {
+                // Create error element if it doesn't exist
+                const newErrorEl = document.createElement('div');
+                newErrorEl.id = 'detect-error';
+                newErrorEl.className = 'detect-error';
+                newErrorEl.textContent = errorMsg;
+                listEl.parentNode.insertBefore(newErrorEl, listEl.nextSibling);
+            }
         }
     } catch (error) {
-        showToast('Failed to detect vehicles', 'error');
+        showToast('Failed to connect to server', 'error');
+        console.error('Detection error:', error);
+
+        if (errorEl) {
+            errorEl.textContent = `Connection error: ${error.message}`;
+            errorEl.style.display = 'block';
+        }
+    } finally {
+        // Restore button
+        if (detectBtn) {
+            detectBtn.textContent = originalText;
+            detectBtn.disabled = false;
+        }
     }
 }
 
@@ -337,6 +436,11 @@ async function testNotification() {
     } catch (error) {
         showToast('Error sending notification', 'error');
     }
+}
+
+function toggleAdvancedTesla() {
+    const el = document.getElementById('tesla-advanced');
+    el.style.display = el.style.display === 'none' ? 'block' : 'none';
 }
 
 // --- Initialize ---

@@ -21,6 +21,8 @@ class TeslaConfig(BaseModel):
     refresh_token: Optional[str] = None
     vehicle_id: Optional[str] = None
     poll_interval_seconds: Optional[int] = None
+    region: Optional[str] = None
+    client_id: Optional[str] = None
 
 
 class GarageConfig(BaseModel):
@@ -49,6 +51,12 @@ class AppConfig(BaseModel):
     auto_close_minutes: Optional[int] = None
     require_confirmation: Optional[bool] = None
     base_url: Optional[str] = None
+
+
+class DetectVehiclesRequest(BaseModel):
+    """Request body for vehicle detection - allows passing token directly."""
+    refresh_token: Optional[str] = None
+    region: Optional[str] = None
 
 
 # --- Status endpoint ---
@@ -231,11 +239,46 @@ async def update_app_config(data: AppConfig):
 
 @router.get("/tesla/vehicles")
 async def get_tesla_vehicles(request: Request):
-    """Get list of Tesla vehicles."""
+    """Get list of Tesla vehicles (uses saved config token)."""
     app = request.app
     tesla = app.state.tesla_service
-    vehicles = await tesla.get_vehicles()
-    return {"vehicles": vehicles}
+    result = await tesla.get_vehicles()
+    return result
+
+
+@router.post("/tesla/vehicles/detect")
+async def detect_tesla_vehicles(request: Request, body: DetectVehiclesRequest):
+    """Detect Tesla vehicles using a provided refresh token.
+    
+    This endpoint is used during setup - it accepts the refresh token directly
+    so the user doesn't have to save first, then detect separately.
+    It also saves the token to config if detection succeeds.
+    """
+    app = request.app
+    tesla = app.state.tesla_service
+    config = Config()
+
+    refresh_token = body.refresh_token or config.get("tesla", "refresh_token")
+
+    if not refresh_token:
+        return {
+            "vehicles": [],
+            "error": "No refresh token provided. Please enter your Tesla refresh token first.",
+        }
+
+    # Save the region if provided
+    if body.region:
+        config.set("tesla", "region", body.region)
+
+    # Try to detect vehicles with the provided token
+    result = await tesla.get_vehicles(refresh_token=refresh_token)
+
+    # If successful, save the refresh token to config
+    if result.get("vehicles"):
+        config.set("tesla", "refresh_token", refresh_token)
+        logger.info(f"Saved refresh token after successful vehicle detection")
+
+    return result
 
 
 @router.get("/tesla/location")

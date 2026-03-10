@@ -48,21 +48,46 @@
                     <div class="form-group">
                         <label for="tesla-token">Tesla Refresh Token</label>
                         <input type="password" id="tesla-token" placeholder="Paste your refresh token here">
-                        <small>Get this from a Tesla token generator tool</small>
+                        <small>Get this from a Tesla token generator tool. The token will be saved when you detect vehicles or save settings.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="tesla-region">Tesla API Region</label>
+                        <select id="tesla-region">
+                            <option value="na">North America</option>
+                            <option value="eu">Europe / Middle East / Africa</option>
+                            <option value="cn">China</option>
+                        </select>
+                        <small>Select the region where your Tesla account is registered</small>
                     </div>
                     <div class="form-group">
                         <label for="tesla-vehicle">Vehicle ID</label>
                         <div class="input-with-button">
-                            <input type="text" id="tesla-vehicle" placeholder="Will auto-detect">
-                            <button class="btn btn-small" onclick="detectVehicles()">Detect</button>
+                            <input type="text" id="tesla-vehicle" placeholder="Click Detect to find your vehicles">
+                            <button class="btn btn-small detect-btn" onclick="detectVehicles()">Detect</button>
                         </div>
+                        <span id="tesla-vehicle-name" class="vehicle-name-label"></span>
+                        <small>Enter your refresh token above, then click Detect to find your vehicles. If you have multiple Teslas, you'll be able to choose which one.</small>
                         <div id="vehicle-list" class="vehicle-list" style="display:none;"></div>
+                        <div id="detect-error" class="detect-error" style="display:none;"></div>
                     </div>
                     <div class="form-group">
                         <label for="tesla-poll">Poll Interval (seconds)</label>
                         <input type="number" id="tesla-poll" value="30" min="10" max="300">
-                        <small>How often to check vehicle location (lower = faster detection, more battery drain)</small>
+                        <small>How often to check vehicle location (lower = faster detection, more API calls)</small>
                     </div>
+
+                    <!-- Advanced Tesla settings (collapsed) -->
+                    <div class="advanced-toggle" onclick="toggleAdvancedTesla()">
+                        Advanced Settings ▼
+                    </div>
+                    <div id="tesla-advanced" style="display:none;">
+                        <div class="form-group">
+                            <label for="tesla-client-id">Custom Client ID (optional)</label>
+                            <input type="text" id="tesla-client-id" placeholder="Leave blank to use default (ownerapi)">
+                            <small>Only needed if you've registered your own Tesla developer app. Most users should leave this blank.</small>
+                        </div>
+                    </div>
+
                     <button class="btn btn-primary" onclick="saveTeslaConfig()">Save Tesla Settings</button>
                 </div>
             </div>
@@ -91,10 +116,10 @@
                         </div>
                     </div>
                     <button class="btn btn-small btn-secondary" onclick="useCurrentLocation()">
-                        📍 Use My Current Location
+                        Use My Current Location
                     </button>
                     <button class="btn btn-small btn-secondary" onclick="useTeslaLocation()">
-                        🚗 Use Tesla's Current Location
+                        Use Tesla's Current Location
                     </button>
                     <div class="form-group" style="margin-top: 1rem;">
                         <label for="garage-radius">Geofence Radius (meters)</label>

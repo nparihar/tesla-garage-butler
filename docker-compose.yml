@@ -5,6 +5,9 @@ services:
     build: .
     container_name: tesla-garage-butler
     restart: unless-stopped
+    labels:
+      net.unraid.docker.webui: "http://[IP]:[PORT:8555]/dashboard"
+      net.unraid.docker.icon: "https://raw.githubusercontent.com/nparihar/tesla-garage-butler/main/icon.png"
     ports:
       - "8555:8555"
     volumes:

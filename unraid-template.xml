@@ -13,9 +13,9 @@
     Sends push notifications via ntfy or Pushover with actionable buttons.
   </Overview>
   <Category>HomeAutomation: Tools:</Category>
-  <WebUI>http://[IP]:[PORT:8555]/</WebUI>
+  <WebUI>http://[IP]:[PORT:8555]/dashboard</WebUI>
   <TemplateURL/>
-  <Icon>https://raw.githubusercontent.com/home-assistant/brands/master/custom_integrations/tesla_custom/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/nparihar/tesla-garage-butler/main/icon.png</Icon>
   <ExtraParams/>
   <PostArgs/>
   <DonateText/>
