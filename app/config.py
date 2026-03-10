@@ -11,11 +11,14 @@ CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
 DEFAULT_CONFIG = {
     "tesla": {
         "email": "",
+        "client_id": "",
+        "client_secret": "",
         "refresh_token": "",
         "vehicle_id": "",
         "vehicle_name": "",
         "poll_interval_seconds": 30,
         "region": "na",
+        "_redirect_uri": "",
     },
     "garage": {
         "latitude": 0.0,

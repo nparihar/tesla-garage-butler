@@ -1,4 +1,4 @@
-// Tesla Garage Butler - Setup Page JavaScript
+// Tesla Garage Butler - Setup Page JavaScript (Fleet API OAuth)
 
 const API_BASE = '';
 
@@ -17,6 +17,164 @@ function toggleSection(name) {
     section.classList.toggle('expanded');
 }
 
+// --- Tesla OAuth Flow ---
+
+async function checkTeslaAuthStatus() {
+    try {
+        const response = await fetch(`${API_BASE}/api/tesla/auth-status`);
+        const data = await response.json();
+
+        const banner = document.getElementById('tesla-auth-banner');
+        const setupSteps = document.getElementById('tesla-setup-steps');
+        const statusEl = document.getElementById('status-tesla');
+
+        if (data.authenticated) {
+            // Show connected banner, hide setup steps
+            banner.style.display = 'block';
+            setupSteps.style.display = 'none';
+            const vehicleEl = document.getElementById('tesla-connected-vehicle');
+            if (data.vehicle_name) {
+                vehicleEl.textContent = ` — ${data.vehicle_name}`;
+            } else if (data.vehicle_id) {
+                vehicleEl.textContent = ` — Vehicle ${data.vehicle_id}`;
+            }
+            statusEl.textContent = 'Connected';
+            statusEl.classList.add('configured');
+        } else {
+            banner.style.display = 'none';
+            setupSteps.style.display = 'block';
+            if (data.has_client_credentials) {
+                statusEl.textContent = 'Credentials saved — login needed';
+            } else {
+                statusEl.textContent = 'Not configured';
+                statusEl.classList.remove('configured');
+            }
+        }
+    } catch (error) {
+        console.error('Failed to check Tesla auth status:', error);
+    }
+}
+
+function updateRedirectUriHint() {
+    const hint = document.getElementById('redirect-uri-hint');
+    if (hint) {
+        const baseUrl = document.getElementById('app-base-url')?.value || window.location.origin;
+        hint.textContent = `${baseUrl}/api/tesla/oauth/callback`;
+    }
+}
+
+function copyRedirectUri() {
+    const hint = document.getElementById('redirect-uri-hint');
+    if (hint) {
+        navigator.clipboard.writeText(hint.textContent).then(() => {
+            showToast('Redirect URI copied to clipboard!', 'success');
+        }).catch(() => {
+            // Fallback for non-HTTPS
+            const textArea = document.createElement('textarea');
+            textArea.value = hint.textContent;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+            showToast('Redirect URI copied!', 'success');
+        });
+    }
+}
+
+async function startTeslaOAuth() {
+    const clientId = document.getElementById('tesla-client-id').value.trim();
+    const clientSecret = document.getElementById('tesla-client-secret').value.trim();
+    const region = document.getElementById('tesla-region').value;
+    const errorEl = document.getElementById('tesla-oauth-error');
+
+    // Clear previous errors
+    if (errorEl) {
+        errorEl.style.display = 'none';
+        errorEl.textContent = '';
+    }
+
+    if (!clientId) {
+        showToast('Please enter your Client ID from developer.tesla.com', 'error');
+        document.getElementById('tesla-client-id').focus();
+        return;
+    }
+
+    if (!clientSecret) {
+        showToast('Please enter your Client Secret', 'error');
+        document.getElementById('tesla-client-secret').focus();
+        return;
+    }
+
+    // Save credentials first
+    const loginBtn = document.getElementById('tesla-login-btn');
+    const originalHTML = loginBtn.innerHTML;
+    loginBtn.innerHTML = '<span class="btn-icon">⏳</span> Connecting...';
+    loginBtn.disabled = true;
+
+    try {
+        // Save Fleet API credentials
+        const saveResponse = await fetch(`${API_BASE}/api/tesla/fleet-setup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                client_id: clientId,
+                client_secret: clientSecret,
+                region: region,
+            }),
+        });
+
+        if (!saveResponse.ok) {
+            throw new Error('Failed to save Fleet API credentials');
+        }
+
+        // Start OAuth flow
+        const oauthResponse = await fetch(`${API_BASE}/api/tesla/oauth/start`);
+        const oauthData = await oauthResponse.json();
+
+        if (oauthData.auth_url) {
+            showToast('Redirecting to Tesla login...', 'info');
+            // Redirect to Tesla's authorization page
+            window.location.href = oauthData.auth_url;
+        } else {
+            const errorMsg = oauthData.error || 'Failed to generate authorization URL';
+            throw new Error(errorMsg);
+        }
+    } catch (error) {
+        showToast('Tesla OAuth failed', 'error');
+        if (errorEl) {
+            errorEl.textContent = error.message;
+            errorEl.style.display = 'block';
+        }
+    } finally {
+        loginBtn.innerHTML = originalHTML;
+        loginBtn.disabled = false;
+    }
+}
+
+async function disconnectTesla() {
+    if (!confirm('Are you sure you want to disconnect your Tesla account? You will need to log in again.')) {
+        return;
+    }
+
+    try {
+        // Clear Tesla tokens from config
+        await fetch(`${API_BASE}/api/config/tesla`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                refresh_token: '',
+                vehicle_id: '',
+                vehicle_name: '',
+            }),
+        });
+
+        showToast('Tesla disconnected', 'info');
+        checkTeslaAuthStatus();
+    } catch (error) {
+        showToast('Failed to disconnect', 'error');
+    }
+}
+
 // --- Load existing config ---
 async function loadConfig() {
     try {
@@ -26,17 +184,9 @@ async function loadConfig() {
 
         // Tesla
         if (config.tesla) {
-            document.getElementById('tesla-email').value = config.tesla.email || '';
-            document.getElementById('tesla-vehicle').value = config.tesla.vehicle_id || '';
-            document.getElementById('tesla-vehicle-name').textContent = config.tesla.vehicle_name || '';
+            document.getElementById('tesla-client-id').value = config.tesla.client_id || '';
             document.getElementById('tesla-poll').value = config.tesla.poll_interval_seconds || 30;
             document.getElementById('tesla-region').value = config.tesla.region || 'na';
-            if (config.tesla.email && config.tesla.vehicle_id) {
-                document.getElementById('status-tesla').textContent = 'Configured';
-                document.getElementById('status-tesla').classList.add('configured');
-            } else if (config.tesla.refresh_token) {
-                document.getElementById('status-tesla').textContent = 'Token saved';
-            }
         }
 
         // Garage
@@ -86,6 +236,9 @@ async function loadConfig() {
             document.getElementById('app-autoclose').value = config.app.auto_close_minutes || 0;
         }
 
+        // Update redirect URI hint after loading base_url
+        updateRedirectUriHint();
+
     } catch (error) {
         console.error('Failed to load config:', error);
     }
@@ -94,15 +247,9 @@ async function loadConfig() {
 // --- Save functions ---
 async function saveTeslaConfig() {
     const data = {
-        email: document.getElementById('tesla-email').value,
-        refresh_token: document.getElementById('tesla-token').value || undefined,
-        vehicle_id: document.getElementById('tesla-vehicle').value || undefined,
         poll_interval_seconds: parseInt(document.getElementById('tesla-poll').value) || 30,
         region: document.getElementById('tesla-region').value || 'na',
     };
-
-    // Remove undefined values
-    Object.keys(data).forEach(key => data[key] === undefined && delete data[key]);
 
     try {
         const response = await fetch(`${API_BASE}/api/config/tesla`, {
@@ -113,8 +260,6 @@ async function saveTeslaConfig() {
 
         if (response.ok) {
             showToast('Tesla settings saved!', 'success');
-            document.getElementById('status-tesla').textContent = 'Configured';
-            document.getElementById('status-tesla').classList.add('configured');
         } else {
             showToast('Failed to save Tesla settings', 'error');
         }
@@ -225,6 +370,7 @@ async function saveAppConfig() {
 
         if (response.ok) {
             showToast('App settings saved!', 'success');
+            updateRedirectUriHint();
         } else {
             showToast('Failed to save app settings', 'error');
         }
@@ -238,122 +384,6 @@ function toggleNotifProvider() {
     const provider = document.getElementById('notif-provider').value;
     document.getElementById('ntfy-settings').style.display = provider === 'ntfy' ? 'block' : 'none';
     document.getElementById('pushover-settings').style.display = provider === 'pushover' ? 'block' : 'none';
-}
-
-async function detectVehicles() {
-    const refreshToken = document.getElementById('tesla-token').value;
-    const region = document.getElementById('tesla-region').value || 'na';
-    const listEl = document.getElementById('vehicle-list');
-    const errorEl = document.getElementById('detect-error');
-
-    // Clear previous results
-    listEl.innerHTML = '';
-    listEl.style.display = 'none';
-    if (errorEl) {
-        errorEl.style.display = 'none';
-        errorEl.textContent = '';
-    }
-
-    if (!refreshToken) {
-        showToast('Please enter your Tesla refresh token first', 'error');
-        document.getElementById('tesla-token').focus();
-        return;
-    }
-
-    // Show loading state
-    const detectBtn = document.querySelector('.detect-btn');
-    const originalText = detectBtn ? detectBtn.textContent : 'Detect';
-    if (detectBtn) {
-        detectBtn.textContent = 'Detecting...';
-        detectBtn.disabled = true;
-    }
-
-    try {
-        showToast('Connecting to Tesla API...', 'info');
-
-        // Use the new POST endpoint that accepts the token directly
-        const response = await fetch(`${API_BASE}/api/tesla/vehicles/detect`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                refresh_token: refreshToken,
-                region: region,
-            }),
-        });
-
-        const data = await response.json();
-
-        if (data.vehicles && data.vehicles.length > 0) {
-            showToast(`Found ${data.vehicles.length} vehicle(s)!`, 'success');
-
-            data.vehicles.forEach(v => {
-                const item = document.createElement('div');
-                item.className = 'vehicle-item';
-
-                const name = v.display_name || 'Tesla';
-                const vin = v.vin || 'Unknown VIN';
-                const state = v.state || 'unknown';
-                const stateEmoji = state === 'online' ? '🟢' : state === 'asleep' ? '😴' : '⚪';
-
-                item.innerHTML = `
-                    <div class="vehicle-info">
-                        <strong>${name}</strong>
-                        <span class="vehicle-vin">${vin}</span>
-                        <span class="vehicle-state">${stateEmoji} ${state}</span>
-                    </div>
-                    <span class="vehicle-select-hint">Click to select</span>
-                `;
-
-                item.onclick = () => {
-                    // Use the vehicle id_s (string ID) for API calls
-                    const vehicleId = v.id_s || String(v.id);
-                    document.getElementById('tesla-vehicle').value = vehicleId;
-                    document.getElementById('tesla-vehicle-name').textContent = name;
-
-                    // Highlight selected
-                    document.querySelectorAll('.vehicle-item').forEach(el => el.classList.remove('selected'));
-                    item.classList.add('selected');
-
-                    showToast(`Selected: ${name} (${vin})`, 'success');
-                };
-
-                listEl.appendChild(item);
-            });
-
-            listEl.style.display = 'block';
-
-        } else {
-            // Show the error message from the server
-            const errorMsg = data.error || 'No vehicles found. Check your Tesla credentials.';
-            showToast('Vehicle detection failed', 'error');
-
-            if (errorEl) {
-                errorEl.textContent = errorMsg;
-                errorEl.style.display = 'block';
-            } else {
-                // Create error element if it doesn't exist
-                const newErrorEl = document.createElement('div');
-                newErrorEl.id = 'detect-error';
-                newErrorEl.className = 'detect-error';
-                newErrorEl.textContent = errorMsg;
-                listEl.parentNode.insertBefore(newErrorEl, listEl.nextSibling);
-            }
-        }
-    } catch (error) {
-        showToast('Failed to connect to server', 'error');
-        console.error('Detection error:', error);
-
-        if (errorEl) {
-            errorEl.textContent = `Connection error: ${error.message}`;
-            errorEl.style.display = 'block';
-        }
-    } finally {
-        // Restore button
-        if (detectBtn) {
-            detectBtn.textContent = originalText;
-            detectBtn.disabled = false;
-        }
-    }
 }
 
 function useCurrentLocation() {
@@ -430,9 +460,23 @@ async function testNotification() {
     }
 }
 
+// --- Handle URL params (after OAuth redirect) ---
+function handleUrlParams() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tesla') === 'connected') {
+        const vehicle = params.get('vehicle');
+        showToast(`Tesla connected successfully${vehicle ? ': ' + vehicle : ''}!`, 'success');
+        // Clean up URL
+        window.history.replaceState({}, '', '/setup');
+    }
+}
+
 // --- Initialize ---
 document.addEventListener('DOMContentLoaded', () => {
+    handleUrlParams();
     loadConfig();
+    checkTeslaAuthStatus();
+    updateRedirectUriHint();
     // Expand first unconfigured section
     toggleSection('tesla');
 });

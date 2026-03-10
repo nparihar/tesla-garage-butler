@@ -1,15 +1,23 @@
-"""Tesla API service for vehicle location monitoring.
+"""Tesla Fleet API service for vehicle location monitoring.
 
-Uses the Tesla Owner API (same approach as TeslaPy and TeslaMate).
-- Token refresh: auth.tesla.com/oauth2/v3/token (client_id=ownerapi)
-- API calls: owner-api.teslamotors.com/api/1/vehicles
+Uses the official Tesla Fleet API with OAuth 2.0 authorization_code flow.
+- Authorization: auth.tesla.com/oauth2/v3/authorize
+- Token exchange: fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token
+- API calls: fleet-api.prd.{region}.vn.cloud.tesla.com
+
+The user must register a free developer app at developer.tesla.com to get
+a client_id and client_secret. Tesla provides $10/month free credit.
 """
 
 import asyncio
+import hashlib
 import logging
 import math
+import os
+import secrets
 import time
 from typing import Callable, Optional
+from urllib.parse import urlencode
 
 import httpx
 
@@ -17,20 +25,24 @@ from app.config import Config
 
 logger = logging.getLogger("tesla_garage_butler.tesla")
 
-# Tesla Owner API endpoints (proven working - same as TeslaPy/TeslaMate)
+# Tesla Fleet API endpoints
 TESLA_AUTH_URL = "https://auth.tesla.com"
 TESLA_AUTH_CN_URL = "https://auth.tesla.cn"
-TESLA_OWNER_API_URL = "https://owner-api.teslamotors.com"
+TESLA_FLEET_AUTH_URL = "https://fleet-auth.prd.vn.cloud.tesla.com"
 
-# Client ID for the Owner API
-OWNER_API_CLIENT_ID = "ownerapi"
+# Fleet API base URLs by region
+FLEET_API_URLS = {
+    "na": "https://fleet-api.prd.na.vn.cloud.tesla.com",
+    "eu": "https://fleet-api.prd.eu.vn.cloud.tesla.com",
+    "cn": "https://fleet-api.prd.cn.vn.cloud.tesla.cn",
+}
 
-# User-Agent to mimic the Tesla app (required for some endpoints)
-TESLA_APP_USER_AGENT = "TeslaApp/4.10.0"
+# Scopes needed for our app (location monitoring only, no commands)
+TESLA_SCOPES = "openid offline_access vehicle_device_data vehicle_location"
 
 
 class TeslaService:
-    """Service to interact with Tesla Owner API for vehicle location."""
+    """Service to interact with Tesla Fleet API for vehicle location."""
 
     def __init__(self):
         self.config = Config()
@@ -44,61 +56,92 @@ class TeslaService:
         self._last_trigger_time: float = 0
         self._http_client: Optional[httpx.AsyncClient] = None
         self._last_error: Optional[str] = None
+        # OAuth state for CSRF protection
+        self._oauth_state: Optional[str] = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._http_client is None or self._http_client.is_closed:
             self._http_client = httpx.AsyncClient(
                 timeout=30.0,
-                headers={
-                    "User-Agent": f"tesla-garage-butler/1.0",
-                    "X-Tesla-User-Agent": TESLA_APP_USER_AGENT,
-                },
+                headers={"User-Agent": "tesla-garage-butler/2.0"},
             )
         return self._http_client
 
     def _get_auth_url(self) -> str:
-        """Get the auth URL based on region (China uses a different URL)."""
+        """Get the auth URL based on region."""
         region = self.config.get("tesla", "region") or "na"
         if region == "cn":
             return TESLA_AUTH_CN_URL
         return TESLA_AUTH_URL
 
-    async def refresh_access_token(self, refresh_token: str = None, region: str = None) -> bool:
-        """Refresh the access token using the Tesla Owner API auth flow.
+    def _get_fleet_api_url(self, region: str = None) -> str:
+        """Get the Fleet API base URL for the configured region."""
+        if not region:
+            region = self.config.get("tesla", "region") or "na"
+        return FLEET_API_URLS.get(region, FLEET_API_URLS["na"])
 
-        This matches the approach used by TeslaPy and TeslaMate:
-        - POST to auth.tesla.com/oauth2/v3/token
-        - client_id = 'ownerapi'
-        - grant_type = 'refresh_token'
+    def generate_oauth_url(self, redirect_uri: str) -> dict:
+        """Generate the Tesla OAuth authorization URL.
+
+        Returns dict with 'url' and 'state' for CSRF validation.
         """
-        if not refresh_token:
-            refresh_token = self.config.get("tesla", "refresh_token")
-        if not refresh_token:
-            self._last_error = "No Tesla refresh token configured"
-            logger.error(self._last_error)
+        client_id = self.config.get("tesla", "client_id")
+        if not client_id:
+            return {"error": "Tesla client_id not configured. Register at developer.tesla.com first."}
+
+        # Generate CSRF state token
+        self._oauth_state = secrets.token_urlsafe(32)
+
+        params = {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "scope": TESLA_SCOPES,
+            "state": self._oauth_state,
+            "prompt": "login",
+        }
+
+        auth_url = self._get_auth_url()
+        url = f"{auth_url}/oauth2/v3/authorize?{urlencode(params)}"
+
+        return {"url": url, "state": self._oauth_state}
+
+    def validate_oauth_state(self, state: str) -> bool:
+        """Validate the OAuth state parameter to prevent CSRF."""
+        if not self._oauth_state:
             return False
+        return secrets.compare_digest(self._oauth_state, state)
 
-        # Determine auth URL based on region
-        if region == "cn":
-            auth_url = TESLA_AUTH_CN_URL
-        else:
-            auth_url = self._get_auth_url()
+    async def exchange_code_for_tokens(self, code: str, redirect_uri: str) -> dict:
+        """Exchange authorization code for access and refresh tokens.
 
+        Uses fleet-auth.prd.vn.cloud.tesla.com for token exchange as required
+        by Tesla's Fleet API.
+        """
+        client_id = self.config.get("tesla", "client_id")
+        client_secret = self.config.get("tesla", "client_secret")
+        region = self.config.get("tesla", "region") or "na"
+
+        if not client_id or not client_secret:
+            return {"error": "Tesla client_id and client_secret not configured."}
+
+        audience = self._get_fleet_api_url(region)
         client = await self._get_client()
 
         try:
-            logger.info(f"Refreshing Tesla token via {auth_url}")
+            logger.info("Exchanging authorization code for tokens...")
 
             response = await client.post(
-                f"{auth_url}/oauth2/v3/token",
-                headers={
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
+                f"{TESLA_FLEET_AUTH_URL}/oauth2/v3/token",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
                 data={
-                    "grant_type": "refresh_token",
-                    "client_id": OWNER_API_CLIENT_ID,
-                    "refresh_token": refresh_token,
-                    "scope": "openid email offline_access",
+                    "grant_type": "authorization_code",
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "code": code,
+                    "audience": audience,
+                    "redirect_uri": redirect_uri,
+                    "scope": TESLA_SCOPES,
                 },
             )
 
@@ -107,20 +150,77 @@ class TeslaService:
                 self._access_token = data.get("access_token")
                 self._token_expiry = time.time() + data.get("expires_in", 3600)
 
-                # Store new refresh token if provided (important: tokens rotate!)
+                # Save refresh token
+                refresh_token = data.get("refresh_token")
+                if refresh_token:
+                    self.config.set("tesla", "refresh_token", refresh_token)
+                    logger.info("Refresh token saved from code exchange")
+
+                self._last_error = None
+                logger.info("Token exchange successful!")
+                return {"success": True}
+            else:
+                error_detail = response.text[:500]
+                self._last_error = f"Token exchange failed (HTTP {response.status_code}): {error_detail}"
+                logger.error(self._last_error)
+                return {"error": self._last_error}
+
+        except Exception as e:
+            self._last_error = f"Token exchange error: {str(e)}"
+            logger.error(self._last_error)
+            return {"error": self._last_error}
+
+    async def refresh_access_token(self, refresh_token: str = None) -> bool:
+        """Refresh the access token using the Fleet API auth endpoint.
+
+        Uses fleet-auth.prd.vn.cloud.tesla.com for token refresh.
+        """
+        if not refresh_token:
+            refresh_token = self.config.get("tesla", "refresh_token")
+        if not refresh_token:
+            self._last_error = "No Tesla refresh token configured. Please complete the OAuth login."
+            logger.error(self._last_error)
+            return False
+
+        client_id = self.config.get("tesla", "client_id")
+        if not client_id:
+            self._last_error = "No Tesla client_id configured."
+            logger.error(self._last_error)
+            return False
+
+        client = await self._get_client()
+
+        try:
+            logger.info("Refreshing Tesla Fleet API token...")
+
+            response = await client.post(
+                f"{TESLA_FLEET_AUTH_URL}/oauth2/v3/token",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": client_id,
+                    "refresh_token": refresh_token,
+                },
+            )
+
+            if response.status_code == 200:
+                data = response.json()
+                self._access_token = data.get("access_token")
+                self._token_expiry = time.time() + data.get("expires_in", 3600)
+
+                # IMPORTANT: Refresh tokens are single-use in Fleet API!
+                # Always save the new refresh token.
                 new_refresh = data.get("refresh_token")
-                if new_refresh and new_refresh != refresh_token:
+                if new_refresh:
                     self.config.set("tesla", "refresh_token", new_refresh)
-                    logger.info("New refresh token saved (token rotation)")
+                    logger.info("New refresh token saved (single-use rotation)")
 
                 self._last_error = None
                 logger.info("Tesla access token refreshed successfully")
                 return True
             else:
                 error_detail = response.text[:500]
-                self._last_error = (
-                    f"Token refresh failed (HTTP {response.status_code}): {error_detail}"
-                )
+                self._last_error = f"Token refresh failed (HTTP {response.status_code}): {error_detail}"
                 logger.error(self._last_error)
                 return False
 
@@ -135,37 +235,23 @@ class TeslaService:
             return True
         return await self.refresh_access_token()
 
-    async def get_vehicles(self, refresh_token: str = None, region: str = None) -> dict:
-        """Get list of vehicles on the account.
-
-        Uses the Owner API endpoint: owner-api.teslamotors.com/api/1/vehicles
-        This is the same endpoint used by TeslaPy and TeslaMate.
+    async def get_vehicles(self) -> dict:
+        """Get list of vehicles on the account via Fleet API.
 
         Returns a dict with 'vehicles' list and optional 'error' message.
         """
-        # If a refresh token is provided directly, use it (setup flow)
-        if refresh_token:
-            success = await self.refresh_access_token(
-                refresh_token=refresh_token, region=region
-            )
-            if not success:
-                return {
-                    "vehicles": [],
-                    "error": self._last_error or "Failed to authenticate with Tesla",
-                }
-        else:
-            if not await self._ensure_token():
-                return {
-                    "vehicles": [],
-                    "error": self._last_error or "Failed to authenticate with Tesla",
-                }
+        if not await self._ensure_token():
+            return {
+                "vehicles": [],
+                "error": self._last_error or "Failed to authenticate with Tesla Fleet API",
+            }
 
         try:
             client = await self._get_client()
+            fleet_url = self._get_fleet_api_url()
 
-            # Use the Owner API endpoint (NOT Fleet API)
             response = await client.get(
-                f"{TESLA_OWNER_API_URL}/api/1/vehicles",
+                f"{fleet_url}/api/1/vehicles",
                 headers={
                     "Authorization": f"Bearer {self._access_token}",
                     "Content-Type": "application/json",
@@ -179,19 +265,20 @@ class TeslaService:
                 logger.info(f"Found {len(vehicles)} vehicle(s)")
                 return {"vehicles": vehicles, "error": None}
             elif response.status_code == 401:
+                # Token might be expired, try refreshing
+                self._access_token = None
+                if await self._ensure_token():
+                    return await self.get_vehicles()
                 self._last_error = (
-                    f"Unauthorized (HTTP 401). Your token may be expired or invalid. "
-                    f"Try generating a new refresh token. Response: {response.text[:300]}"
+                    f"Unauthorized (HTTP 401). Your token may be expired. "
+                    f"Try re-authenticating with Tesla. Response: {response.text[:300]}"
                 )
-                logger.error(self._last_error)
                 return {"vehicles": [], "error": self._last_error}
-            elif response.status_code == 403:
+            elif response.status_code == 412:
                 self._last_error = (
-                    f"Forbidden (HTTP 403). Your account may not have API access. "
-                    f"Make sure you've logged into the Tesla mobile app at least once. "
-                    f"Response: {response.text[:300]}"
+                    "HTTP 412: Your account requires the Fleet API. "
+                    "Please complete the OAuth setup with your Fleet API credentials."
                 )
-                logger.error(self._last_error)
                 return {"vehicles": [], "error": self._last_error}
             else:
                 self._last_error = (
@@ -207,7 +294,7 @@ class TeslaService:
             return {"vehicles": [], "error": self._last_error}
 
     async def get_vehicle_location(self) -> Optional[dict]:
-        """Get the current vehicle location via the Owner API."""
+        """Get the current vehicle location via the Fleet API."""
         vehicle_id = self.config.get("tesla", "vehicle_id")
         if not vehicle_id:
             logger.warning("No vehicle ID configured")
@@ -218,10 +305,10 @@ class TeslaService:
 
         try:
             client = await self._get_client()
+            fleet_url = self._get_fleet_api_url()
 
-            # Use Owner API for vehicle data
             response = await client.get(
-                f"{TESLA_OWNER_API_URL}/api/1/vehicles/{vehicle_id}/vehicle_data",
+                f"{fleet_url}/api/1/vehicles/{vehicle_id}/vehicle_data",
                 params={"endpoints": "location_data;drive_state"},
                 headers={
                     "Authorization": f"Bearer {self._access_token}",
@@ -247,6 +334,11 @@ class TeslaService:
             elif response.status_code == 408:
                 logger.info("Vehicle is asleep")
                 return {"state": "asleep"}
+            elif response.status_code == 401:
+                # Token expired, clear and retry on next poll
+                self._access_token = None
+                logger.warning("Token expired during location fetch, will retry")
+                return None
             else:
                 logger.error(
                     f"Failed to get vehicle data: {response.status_code} "
@@ -378,3 +470,8 @@ class TeslaService:
     def last_error(self) -> Optional[str]:
         """Get the last error message."""
         return self._last_error
+
+    @property
+    def is_authenticated(self) -> bool:
+        """Check if we have a valid refresh token."""
+        return bool(self.config.get("tesla", "refresh_token"))

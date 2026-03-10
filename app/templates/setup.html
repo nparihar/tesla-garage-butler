@@ -25,7 +25,7 @@
 
         <!-- Setup Steps -->
         <div class="setup-container">
-            <!-- Step 1: Tesla -->
+            <!-- Step 1: Tesla Fleet API -->
             <div class="setup-section" id="section-tesla">
                 <div class="section-header" onclick="toggleSection('tesla')">
                     <span class="section-number">1</span>
@@ -35,42 +35,74 @@
                 </div>
                 <div class="section-body">
                     <p class="section-description">
-                        Connect your Tesla account to monitor your vehicle's location.
-                        You'll need a Tesla refresh token. The easiest way to get one is using
-                        <a href="https://github.com/adriankumpf/tesla_auth" target="_blank">Tesla Auth</a>
-                        or the
-                        <a href="https://tesla-info.com/tesla-token.php" target="_blank">Tesla Token Generator</a>.
+                        Connect your Tesla account using the official Tesla Fleet API.
+                        This requires a free developer app registration (one-time setup, ~5 minutes).
                     </p>
-                    <div class="form-group">
-                        <label for="tesla-email">Tesla Account Email</label>
-                        <input type="email" id="tesla-email" placeholder="your@email.com">
-                    </div>
-                    <div class="form-group">
-                        <label for="tesla-token">Tesla Refresh Token</label>
-                        <input type="password" id="tesla-token" placeholder="Paste your refresh token here">
-                        <small>Get this from a Tesla token generator tool. The token will be saved when you detect vehicles or save settings.</small>
-                    </div>
-                    <div class="form-group">
-                        <label for="tesla-region">Tesla API Region</label>
-                        <select id="tesla-region">
-                            <option value="na">North America</option>
-                            <option value="eu">Europe / Middle East / Africa</option>
-                            <option value="cn">China</option>
-                        </select>
-                        <small>Select the region where your Tesla account is registered</small>
-                    </div>
-                    <div class="form-group">
-                        <label for="tesla-vehicle">Vehicle ID</label>
-                        <div class="input-with-button">
-                            <input type="text" id="tesla-vehicle" placeholder="Click Detect to find your vehicles">
-                            <button class="btn btn-small detect-btn" onclick="detectVehicles()">Detect</button>
+
+                    <!-- Tesla Auth Status Banner -->
+                    <div id="tesla-auth-banner" class="auth-banner" style="display:none;">
+                        <div class="auth-banner-success">
+                            <span class="auth-icon">&#10003;</span>
+                            <div>
+                                <strong>Tesla Connected!</strong>
+                                <span id="tesla-connected-vehicle"></span>
+                            </div>
+                            <button class="btn btn-small btn-secondary" onclick="disconnectTesla()">Disconnect</button>
                         </div>
-                        <span id="tesla-vehicle-name" class="vehicle-name-label"></span>
-                        <small>Enter your refresh token above, then click Detect to find your vehicles. If you have multiple Teslas, you'll be able to choose which one.</small>
-                        <div id="vehicle-list" class="vehicle-list" style="display:none;"></div>
-                        <div id="detect-error" class="detect-error" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
+
+                    <!-- Step 1a: Register Developer App -->
+                    <div id="tesla-setup-steps">
+                        <div class="setup-substep">
+                            <h3>Step 1: Register a Tesla Developer App</h3>
+                            <p>Go to <a href="https://developer.tesla.com" target="_blank">developer.tesla.com</a> and create a free application. Tesla gives you <strong>$10/month free credit</strong> (no credit card needed) which is more than enough for personal use.</p>
+                            <div class="info-box">
+                                <strong>Quick Registration Guide:</strong>
+                                <ol>
+                                    <li>Go to <a href="https://developer.tesla.com" target="_blank">developer.tesla.com</a> and sign in with your Tesla account</li>
+                                    <li>Click "Create Application"</li>
+                                    <li>Fill in any name (e.g., "Garage Butler") and description</li>
+                                    <li>For <strong>Allowed Origin</strong>, enter your app's URL (e.g., <code>http://YOUR-UNRAID-IP:8555</code>)</li>
+                                    <li>For <strong>Allowed Redirect URI</strong>, enter: <code id="redirect-uri-hint">Loading...</code>
+                                        <button class="btn btn-tiny" onclick="copyRedirectUri()">Copy</button>
+                                    </li>
+                                    <li>Submit and copy your <strong>Client ID</strong> and <strong>Client Secret</strong></li>
+                                </ol>
+                            </div>
+                        </div>
+
+                        <div class="setup-substep">
+                            <h3>Step 2: Enter Your Fleet API Credentials</h3>
+                            <div class="form-group">
+                                <label for="tesla-client-id">Client ID</label>
+                                <input type="text" id="tesla-client-id" placeholder="Paste your Client ID from developer.tesla.com">
+                            </div>
+                            <div class="form-group">
+                                <label for="tesla-client-secret">Client Secret</label>
+                                <input type="password" id="tesla-client-secret" placeholder="Paste your Client Secret">
+                            </div>
+                            <div class="form-group">
+                                <label for="tesla-region">Tesla API Region</label>
+                                <select id="tesla-region">
+                                    <option value="na">North America</option>
+                                    <option value="eu">Europe / Middle East / Africa</option>
+                                    <option value="cn">China</option>
+                                </select>
+                                <small>Select the region where your Tesla account is registered</small>
+                            </div>
+                        </div>
+
+                        <div class="setup-substep">
+                            <h3>Step 3: Authorize with Tesla</h3>
+                            <p>Click the button below to log in with your Tesla account and authorize this app to read your vehicle's location.</p>
+                            <button class="btn btn-primary btn-large" id="tesla-login-btn" onclick="startTeslaOAuth()">
+                                <span class="btn-icon">⚡</span> Login with Tesla
+                            </button>
+                            <div id="tesla-oauth-error" class="detect-error" style="display:none;"></div>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-top: 1rem;">
                         <label for="tesla-poll">Poll Interval (seconds)</label>
                         <input type="number" id="tesla-poll" value="30" min="10" max="300">
                         <small>How often to check vehicle location (lower = faster detection, more API calls)</small>
@@ -241,7 +273,7 @@
                     <div class="form-group">
                         <label for="app-base-url">App Base URL</label>
                         <input type="url" id="app-base-url" placeholder="http://your-unraid-ip:8555">
-                        <small>The URL where this app is accessible from the internet (needed for notification action buttons).
+                        <small>The URL where this app is accessible. Used for Tesla OAuth redirect and notification action buttons.
                                If using a reverse proxy, enter the public URL.</small>
                     </div>
                     <div class="form-group">

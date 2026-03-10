@@ -18,7 +18,8 @@ router = APIRouter(prefix="/api")
 
 class TeslaConfig(BaseModel):
     email: Optional[str] = None
-    refresh_token: Optional[str] = None
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None
     vehicle_id: Optional[str] = None
     poll_interval_seconds: Optional[int] = None
     region: Optional[str] = None
@@ -52,9 +53,10 @@ class AppConfig(BaseModel):
     base_url: Optional[str] = None
 
 
-class DetectVehiclesRequest(BaseModel):
-    """Request body for vehicle detection - allows passing token directly."""
-    refresh_token: Optional[str] = None
+class TeslaFleetSetup(BaseModel):
+    """Request body for saving Fleet API credentials."""
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None
     region: Optional[str] = None
 
 
@@ -234,7 +236,177 @@ async def update_app_config(data: AppConfig):
     return {"status": "updated", "section": "app"}
 
 
-# --- Tesla endpoints ---
+# --- Tesla OAuth Flow ---
+
+@router.post("/tesla/fleet-setup")
+async def save_fleet_credentials(data: TeslaFleetSetup):
+    """Save Tesla Fleet API credentials (client_id, client_secret, region)."""
+    config = Config()
+    if data.client_id:
+        config.set("tesla", "client_id", data.client_id)
+    if data.client_secret:
+        config.set("tesla", "client_secret", data.client_secret)
+    if data.region:
+        config.set("tesla", "region", data.region)
+    return {"status": "saved"}
+
+
+@router.get("/tesla/oauth/start")
+async def start_tesla_oauth(request: Request):
+    """Start the Tesla OAuth flow. Returns the authorization URL to redirect to."""
+    app = request.app
+    tesla = app.state.tesla_service
+    config = Config()
+
+    # Build redirect URI from the app's base_url or the request
+    base_url = config.get("app", "base_url")
+    if not base_url:
+        # Auto-detect from request
+        base_url = str(request.base_url).rstrip("/")
+
+    redirect_uri = f"{base_url}/api/tesla/oauth/callback"
+
+    result = tesla.generate_oauth_url(redirect_uri)
+
+    if "error" in result:
+        return JSONResponse(status_code=400, content=result)
+
+    # Save redirect_uri for the callback
+    config.set("tesla", "_redirect_uri", redirect_uri)
+
+    return {"auth_url": result["url"], "state": result["state"]}
+
+
+@router.get("/tesla/oauth/callback")
+async def tesla_oauth_callback(request: Request, code: str = None, state: str = None, error: str = None):
+    """Handle the Tesla OAuth callback after user authorizes."""
+    app = request.app
+    tesla = app.state.tesla_service
+    config = Config()
+
+    if error:
+        return HTMLResponse(
+            f"""<html><body style="background:#1a1a2e;color:#fff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;">
+            <div style="text-align:center;">
+            <h1>Authorization Failed</h1>
+            <p style="color:#ff6b6b;">{error}</p>
+            <a href="/setup" style="color:#4ecdc4;">Return to Setup</a>
+            </div></body></html>""",
+            status_code=400,
+        )
+
+    if not code:
+        return HTMLResponse(
+            """<html><body style="background:#1a1a2e;color:#fff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;">
+            <div style="text-align:center;">
+            <h1>Missing Authorization Code</h1>
+            <p>No authorization code was received from Tesla.</p>
+            <a href="/setup" style="color:#4ecdc4;">Return to Setup</a>
+            </div></body></html>""",
+            status_code=400,
+        )
+
+    # Validate state for CSRF protection
+    if state and not tesla.validate_oauth_state(state):
+        logger.warning("OAuth state mismatch - possible CSRF attack")
+        # Don't block on state mismatch since some browsers may strip it
+        # Just log a warning
+
+    redirect_uri = config.get("tesla", "_redirect_uri")
+    if not redirect_uri:
+        redirect_uri = str(request.base_url).rstrip("/") + "/api/tesla/oauth/callback"
+
+    # Exchange code for tokens
+    result = await tesla.exchange_code_for_tokens(code, redirect_uri)
+
+    if "error" in result:
+        return HTMLResponse(
+            f"""<html><body style="background:#1a1a2e;color:#fff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;">
+            <div style="text-align:center;">
+            <h1>Token Exchange Failed</h1>
+            <p style="color:#ff6b6b;">{result['error']}</p>
+            <a href="/setup" style="color:#4ecdc4;">Return to Setup</a>
+            </div></body></html>""",
+            status_code=400,
+        )
+
+    # Success! Now try to get vehicles
+    vehicles_result = await tesla.get_vehicles()
+    vehicles = vehicles_result.get("vehicles", [])
+
+    if vehicles:
+        # Build a nice vehicle selection page
+        vehicle_html = ""
+        for v in vehicles:
+            vid = v.get("id", "")
+            name = v.get("display_name", "Tesla")
+            vin = v.get("vin", "Unknown")
+            state = v.get("state", "unknown")
+            vehicle_html += f"""
+            <div onclick="selectVehicle('{vid}', '{name}')" 
+                 style="background:#16213e;border:2px solid #4ecdc4;border-radius:12px;
+                 padding:20px;margin:10px 0;cursor:pointer;transition:all 0.3s;"
+                 onmouseover="this.style.borderColor='#fff'" 
+                 onmouseout="this.style.borderColor='#4ecdc4'">
+                <h3 style="margin:0;color:#4ecdc4;">{name}</h3>
+                <p style="margin:5px 0;color:#aaa;">VIN: {vin}</p>
+                <p style="margin:5px 0;color:#aaa;">Status: {state}</p>
+            </div>
+            """
+
+        return HTMLResponse(
+            f"""<html><head><title>Tesla Connected!</title></head>
+            <body style="background:#1a1a2e;color:#fff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;min-height:100vh;">
+            <div style="text-align:center;max-width:500px;padding:20px;">
+            <h1 style="color:#4ecdc4;">Tesla Connected!</h1>
+            <p>Found {len(vehicles)} vehicle(s). Select the one to monitor:</p>
+            {vehicle_html}
+            <script>
+            async function selectVehicle(id, name) {{
+                await fetch('/api/config/tesla', {{
+                    method: 'POST',
+                    headers: {{'Content-Type': 'application/json'}},
+                    body: JSON.stringify({{vehicle_id: id, vehicle_name: name}})
+                }});
+                window.location.href = '/setup?tesla=connected&vehicle=' + encodeURIComponent(name);
+            }}
+            </script>
+            </div></body></html>"""
+        )
+    else:
+        return HTMLResponse(
+            f"""<html><body style="background:#1a1a2e;color:#fff;font-family:sans-serif;
+            display:flex;align-items:center;justify-content:center;height:100vh;">
+            <div style="text-align:center;">
+            <h1 style="color:#4ecdc4;">Tesla Connected!</h1>
+            <p>Authentication successful but no vehicles found.</p>
+            <p style="color:#aaa;">This may happen if your vehicles are not yet delivered or are being transferred.</p>
+            <a href="/setup" style="color:#4ecdc4;">Return to Setup</a>
+            </div></body></html>"""
+        )
+
+
+@router.get("/tesla/auth-status")
+async def get_tesla_auth_status():
+    """Check if Tesla is authenticated."""
+    config = Config()
+    has_token = bool(config.get("tesla", "refresh_token"))
+    has_client = bool(config.get("tesla", "client_id"))
+    vehicle_id = config.get("tesla", "vehicle_id")
+    vehicle_name = config.get("tesla", "vehicle_name")
+
+    return {
+        "authenticated": has_token and has_client,
+        "has_client_credentials": has_client,
+        "has_refresh_token": has_token,
+        "vehicle_id": vehicle_id or "",
+        "vehicle_name": vehicle_name or "",
+    }
+
 
 @router.get("/tesla/vehicles")
 async def get_tesla_vehicles(request: Request):
@@ -242,41 +414,6 @@ async def get_tesla_vehicles(request: Request):
     app = request.app
     tesla = app.state.tesla_service
     result = await tesla.get_vehicles()
-    return result
-
-
-@router.post("/tesla/vehicles/detect")
-async def detect_tesla_vehicles(request: Request, body: DetectVehiclesRequest):
-    """Detect Tesla vehicles using a provided refresh token.
-    
-    This endpoint is used during setup - it accepts the refresh token directly
-    so the user doesn't have to save first, then detect separately.
-    It also saves the token to config if detection succeeds.
-    """
-    app = request.app
-    tesla = app.state.tesla_service
-    config = Config()
-
-    refresh_token = body.refresh_token or config.get("tesla", "refresh_token")
-
-    if not refresh_token:
-        return {
-            "vehicles": [],
-            "error": "No refresh token provided. Please enter your Tesla refresh token first.",
-        }
-
-    # Save the region if provided
-    if body.region:
-        config.set("tesla", "region", body.region)
-
-    # Try to detect vehicles with the provided token
-    result = await tesla.get_vehicles(refresh_token=refresh_token, region=body.region)
-
-    # If successful, save the refresh token to config
-    if result.get("vehicles"):
-        config.set("tesla", "refresh_token", refresh_token)
-        logger.info(f"Saved refresh token after successful vehicle detection")
-
     return result
 
 

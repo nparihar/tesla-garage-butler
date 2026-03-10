@@ -57,7 +57,7 @@ async def startup():
     app.state.notification_service = notification_service
 
     # Set up geofence callbacks
-    async def on_geofence_enter():
+    async def on_geofence_enter(location=None):
         """Called when Tesla enters the garage geofence."""
         logger.info("GEOFENCE ENTER: Sending notification...")
         if config.get("app", "require_confirmation"):
@@ -71,7 +71,7 @@ async def startup():
                     "Your garage door was automatically opened."
                 )
 
-    async def on_geofence_exit():
+    async def on_geofence_exit(location=None):
         """Called when Tesla exits the garage geofence."""
         auto_close = config.get("app", "auto_close_minutes")
         if auto_close and auto_close > 0:
