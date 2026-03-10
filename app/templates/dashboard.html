@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tesla Garage Butler</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="header-left">
+                <h1 class="app-title">
+                    <span class="icon">⚡</span>
+                    Tesla Garage Butler
+                </h1>
+            </div>
+            <nav class="header-nav">
+                <a href="/dashboard" class="nav-link active">Dashboard</a>
+                <a href="/setup" class="nav-link">Setup</a>
+            </nav>
+        </header>
+
+        <!-- Status Cards -->
+        <div class="status-grid">
+            <!-- Tesla Status -->
+            <div class="status-card" id="tesla-card">
+                <div class="card-header">
+                    <span class="card-icon">🚗</span>
+                    <h2>Tesla</h2>
+                    <span class="status-badge" id="tesla-status-badge">--</span>
+                </div>
+                <div class="card-body">
+                    <div class="info-row">
+                        <span class="label">State</span>
+                        <span class="value" id="vehicle-state">--</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Location</span>
+                        <span class="value" id="vehicle-location">--</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">In Geofence</span>
+                        <span class="value" id="vehicle-geofence">--</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="label">Monitoring</span>
+                        <span class="value" id="monitoring-status">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Garage Status -->
+            <div class="status-card" id="garage-card">
+                <div class="card-header">
+                    <span class="card-icon">🏠</span>
+                    <h2>Garage Door</h2>
+                    <span class="status-badge" id="garage-status-badge">--</span>
+                </div>
+                <div class="card-body">
+                    <div class="door-visual" id="door-visual">
+                        <div class="door-frame">
+                            <div class="door-panel" id="door-panel">
+                                <div class="door-lines">
+                                    <div class="door-line"></div>
+                                    <div class="door-line"></div>
+                                    <div class="door-line"></div>
+                                    <div class="door-line"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="door-controls">
+                        <button class="btn btn-open" id="btn-open" onclick="openGarage()">
+                            <span class="btn-icon">▲</span> Open
+                        </button>
+                        <button class="btn btn-close" id="btn-close" onclick="closeGarage()">
+                            <span class="btn-icon">▼</span> Close
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Activity Log -->
+            <div class="status-card wide" id="log-card">
+                <div class="card-header">
+                    <span class="card-icon">📋</span>
+                    <h2>Activity Log</h2>
+                    <button class="btn btn-small" onclick="clearLog()">Clear</button>
+                </div>
+                <div class="card-body">
+                    <div class="log-container" id="log-container">
+                        <div class="log-entry">
+                            <span class="log-time">--:--</span>
+                            <span class="log-message">Waiting for data...</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="actions-bar">
+            <button class="btn btn-primary" id="btn-monitor" onclick="toggleMonitoring()">
+                Start Monitoring
+            </button>
+            <button class="btn btn-secondary" onclick="testNotification()">
+                Test Notification
+            </button>
+            <button class="btn btn-secondary" onclick="refreshStatus()">
+                Refresh Status
+            </button>
+        </div>
+    </div>
+
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

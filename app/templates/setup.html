@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Setup - Tesla Garage Butler</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏠</text></svg>">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="header-left">
+                <h1 class="app-title">
+                    <span class="icon">⚡</span>
+                    Tesla Garage Butler
+                </h1>
+            </div>
+            <nav class="header-nav">
+                <a href="/dashboard" class="nav-link">Dashboard</a>
+                <a href="/setup" class="nav-link active">Setup</a>
+            </nav>
+        </header>
+
+        <!-- Setup Steps -->
+        <div class="setup-container">
+            <!-- Step 1: Tesla -->
+            <div class="setup-section" id="section-tesla">
+                <div class="section-header" onclick="toggleSection('tesla')">
+                    <span class="section-number">1</span>
+                    <h2>Tesla Account</h2>
+                    <span class="section-status" id="status-tesla">Not configured</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body">
+                    <p class="section-description">
+                        Connect your Tesla account to monitor your vehicle's location.
+                        You'll need a Tesla refresh token. The easiest way to get one is using
+                        <a href="https://github.com/adriankumpf/tesla_auth" target="_blank">Tesla Auth</a>
+                        or the
+                        <a href="https://tesla-info.com/tesla-token.php" target="_blank">Tesla Token Generator</a>.
+                    </p>
+                    <div class="form-group">
+                        <label for="tesla-email">Tesla Account Email</label>
+                        <input type="email" id="tesla-email" placeholder="your@email.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="tesla-token">Tesla Refresh Token</label>
+                        <input type="password" id="tesla-token" placeholder="Paste your refresh token here">
+                        <small>Get this from a Tesla token generator tool</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="tesla-vehicle">Vehicle ID</label>
+                        <div class="input-with-button">
+                            <input type="text" id="tesla-vehicle" placeholder="Will auto-detect">
+                            <button class="btn btn-small" onclick="detectVehicles()">Detect</button>
+                        </div>
+                        <div id="vehicle-list" class="vehicle-list" style="display:none;"></div>
+                    </div>
+                    <div class="form-group">
+                        <label for="tesla-poll">Poll Interval (seconds)</label>
+                        <input type="number" id="tesla-poll" value="30" min="10" max="300">
+                        <small>How often to check vehicle location (lower = faster detection, more battery drain)</small>
+                    </div>
+                    <button class="btn btn-primary" onclick="saveTeslaConfig()">Save Tesla Settings</button>
+                </div>
+            </div>
+
+            <!-- Step 2: Garage Location -->
+            <div class="setup-section" id="section-garage">
+                <div class="section-header" onclick="toggleSection('garage')">
+                    <span class="section-number">2</span>
+                    <h2>Garage Location</h2>
+                    <span class="section-status" id="status-garage">Not configured</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body">
+                    <p class="section-description">
+                        Set your garage's GPS coordinates and the geofence radius.
+                        The app will trigger when your Tesla enters this zone.
+                    </p>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="garage-lat">Latitude</label>
+                            <input type="number" id="garage-lat" step="0.000001" placeholder="37.7749">
+                        </div>
+                        <div class="form-group">
+                            <label for="garage-lon">Longitude</label>
+                            <input type="number" id="garage-lon" step="0.000001" placeholder="-122.4194">
+                        </div>
+                    </div>
+                    <button class="btn btn-small btn-secondary" onclick="useCurrentLocation()">
+                        📍 Use My Current Location
+                    </button>
+                    <button class="btn btn-small btn-secondary" onclick="useTeslaLocation()">
+                        🚗 Use Tesla's Current Location
+                    </button>
+                    <div class="form-group" style="margin-top: 1rem;">
+                        <label for="garage-radius">Geofence Radius (meters)</label>
+                        <input type="range" id="garage-radius" min="20" max="200" value="50"
+                               oninput="document.getElementById('radius-value').textContent = this.value + 'm'">
+                        <span id="radius-value" class="range-value">50m</span>
+                        <small>Distance from garage that triggers the notification</small>
+                    </div>
+                    <button class="btn btn-primary" onclick="saveGarageConfig()">Save Garage Settings</button>
+                </div>
+            </div>
+
+            <!-- Step 3: Aladdin Connect -->
+            <div class="setup-section" id="section-aladdin">
+                <div class="section-header" onclick="toggleSection('aladdin')">
+                    <span class="section-number">3</span>
+                    <h2>Aladdin Connect</h2>
+                    <span class="section-status" id="status-aladdin">Not configured</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body">
+                    <p class="section-description">
+                        Enter your Aladdin Connect (Genie) app credentials to control your garage door.
+                        These are the same credentials you use to log into the Aladdin Connect app.
+                    </p>
+                    <div class="form-group">
+                        <label for="aladdin-email">Aladdin Connect Email</label>
+                        <input type="email" id="aladdin-email" placeholder="your@email.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="aladdin-password">Aladdin Connect Password</label>
+                        <input type="password" id="aladdin-password" placeholder="Your password">
+                    </div>
+                    <div class="form-group">
+                        <label for="aladdin-door">Door Number</label>
+                        <select id="aladdin-door">
+                            <option value="1">Door 1</option>
+                            <option value="2">Door 2</option>
+                            <option value="3">Door 3</option>
+                        </select>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn btn-primary" onclick="saveAladdinConfig()">Save Aladdin Settings</button>
+                        <button class="btn btn-secondary" onclick="testAladdin()">Test Connection</button>
+                    </div>
+                    <div id="aladdin-test-result" class="test-result" style="display:none;"></div>
+
+                    <div class="alternative-method">
+                        <h3>Alternative: Webhook Method</h3>
+                        <p>If the direct API doesn't work (Genie has been updating their API), you can use a webhook
+                           to trigger your garage door through Home Assistant, SmartThings, or IFTTT.</p>
+                        <div class="form-group">
+                            <label for="webhook-url">Webhook URL (optional)</label>
+                            <input type="url" id="webhook-url" placeholder="http://your-ha:8123/api/webhook/open_garage">
+                            <small>This URL will be called with a POST request when you confirm opening</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 4: Notifications -->
+            <div class="setup-section" id="section-notifications">
+                <div class="section-header" onclick="toggleSection('notifications')">
+                    <span class="section-number">4</span>
+                    <h2>Notifications</h2>
+                    <span class="section-status" id="status-notifications">Not configured</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body">
+                    <p class="section-description">
+                        Choose how you want to receive notifications when your Tesla arrives at the garage.
+                    </p>
+                    <div class="form-group">
+                        <label for="notif-provider">Notification Provider</label>
+                        <select id="notif-provider" onchange="toggleNotifProvider()">
+                            <option value="ntfy">ntfy (Free, self-hostable)</option>
+                            <option value="pushover">Pushover ($5 one-time)</option>
+                        </select>
+                    </div>
+
+                    <!-- ntfy settings -->
+                    <div id="ntfy-settings">
+                        <div class="form-group">
+                            <label for="ntfy-server">ntfy Server URL</label>
+                            <input type="url" id="ntfy-server" value="https://ntfy.sh" placeholder="https://ntfy.sh">
+                            <small>Use https://ntfy.sh for free cloud, or your self-hosted ntfy URL</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="ntfy-topic">ntfy Topic</label>
+                            <input type="text" id="ntfy-topic" value="tesla-garage-butler" placeholder="tesla-garage-butler">
+                            <small>Choose a unique topic name. Subscribe to this topic in the ntfy app on your phone.</small>
+                        </div>
+                        <div class="info-box">
+                            <strong>Quick Setup:</strong>
+                            <ol>
+                                <li>Install the <a href="https://ntfy.sh" target="_blank">ntfy app</a> on your phone (iOS/Android)</li>
+                                <li>Subscribe to the topic name you chose above</li>
+                                <li>That's it! You'll receive notifications with action buttons.</li>
+                            </ol>
+                        </div>
+                    </div>
+
+                    <!-- Pushover settings -->
+                    <div id="pushover-settings" style="display:none;">
+                        <div class="form-group">
+                            <label for="pushover-user">Pushover User Key</label>
+                            <input type="text" id="pushover-user" placeholder="Your Pushover user key">
+                        </div>
+                        <div class="form-group">
+                            <label for="pushover-token">Pushover API Token</label>
+                            <input type="text" id="pushover-token" placeholder="Your Pushover app API token">
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button class="btn btn-primary" onclick="saveNotificationConfig()">Save Notification Settings</button>
+                        <button class="btn btn-secondary" onclick="testNotification()">Send Test</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 5: App Settings -->
+            <div class="setup-section" id="section-app">
+                <div class="section-header" onclick="toggleSection('app')">
+                    <span class="section-number">5</span>
+                    <h2>App Settings</h2>
+                    <span class="section-status" id="status-app">Defaults</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body">
+                    <div class="form-group">
+                        <label for="app-base-url">App Base URL</label>
+                        <input type="url" id="app-base-url" placeholder="http://your-unraid-ip:8555">
+                        <small>The URL where this app is accessible from the internet (needed for notification action buttons).
+                               If using a reverse proxy, enter the public URL.</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="app-cooldown">Cooldown (minutes)</label>
+                        <input type="number" id="app-cooldown" value="5" min="1" max="60">
+                        <small>Minimum time between notifications to prevent spam</small>
+                    </div>
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="app-confirm" checked>
+                            Require confirmation before opening
+                        </label>
+                        <small>If unchecked, the garage will open automatically when you arrive</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="app-autoclose">Auto-close after leaving (minutes, 0 = disabled)</label>
+                        <input type="number" id="app-autoclose" value="0" min="0" max="30">
+                        <small>Automatically close the garage door after you leave the geofence</small>
+                    </div>
+                    <button class="btn btn-primary" onclick="saveAppConfig()">Save App Settings</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/setup.js"></script>
+</body>
+</html>

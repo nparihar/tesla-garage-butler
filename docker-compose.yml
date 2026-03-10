@@ -1,0 +1,35 @@
+version: "3.8"
+
+services:
+  tesla-garage-butler:
+    build: .
+    container_name: tesla-garage-butler
+    restart: unless-stopped
+    ports:
+      - "8555:8555"
+    volumes:
+      - ./config:/config
+    environment:
+      - CONFIG_DIR=/config
+      - TZ=America/Los_Angeles
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8555/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Optional: Self-hosted ntfy for notifications
+  # Uncomment the section below if you want to self-host ntfy on your Unraid
+  # ntfy:
+  #   image: binwiederhier/ntfy
+  #   container_name: ntfy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "8090:80"
+  #   volumes:
+  #     - ./ntfy-cache:/var/cache/ntfy
+  #     - ./ntfy-etc:/etc/ntfy
+  #   command: serve
+  #   environment:
+  #     - TZ=America/Los_Angeles

@@ -1,0 +1,10 @@
+__pycache__
+*.pyc
+*.pyo
+.git
+.gitignore
+config/
+*.md
+unraid-template.xml
+docker-compose.yml
+.env
